@@ -1,31 +1,525 @@
-import { View, Text, Image } from '@tarojs/components';
-import { useLoad } from '@tarojs/taro';
+import { useState, useEffect } from 'react';
+import { View, Text } from '@tarojs/components';
+import Taro from '@tarojs/taro';
+import { Plus, Calendar, Sparkles, FileText } from 'lucide-react-taro';
 import { Network } from '@/network';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Skeleton } from '@/components/ui/skeleton';
 import './index.css';
 
-/**
- * 默认首页，直接覆盖本页内容
- */
-const IndexPage = () => {
-  useLoad(async () => {
-    const res = await Network.request({ url: '/api/hello' });
-    console.log(res.data);
-  });
+// --- Types ---
+interface WorkRecord {
+  id: string;
+  project_name: string;
+  work_type: string;
+  swot_category: string;
+  work_content: string;
+  record_date: string;
+  created_at: string;
+  updated_at: string | null;
+}
 
-  return (
-    <View className="w-full h-full flex flex-col justify-center items-center gap-1">
-      <Image
-        className="w-32 h-28"
-        src="https://lf-coze-web-cdn.coze.cn/obj/eden-cn/lm-lgvj/ljhwZthlaukjlkulzlp/coze-coding/icon/coze-coding.gif"
-      />
-      <View className="self-stretch flex flex-col justify-start items-start gap-2">
-        <Text className="self-stretch text-center justify-start text-base-accent-foreground text-base font-bold">
-          应用开发中
+interface WeeklyReportItem {
+  swot_category: string;
+  records: WorkRecord[];
+  count: number;
+}
+
+interface WeeklyReport {
+  start_date: string;
+  end_date: string;
+  items: WeeklyReportItem[];
+  total_count: number;
+}
+
+const WORK_TYPES = ['工作会议', '产品设计', '开发需求', '创新工作'] as const;
+const SWOT_CATEGORIES = [
+  { key: 'S', label: '优势', color: 'bg-emerald-500', textColor: 'text-emerald-600' },
+  { key: 'W', label: '劣势', color: 'bg-amber-500', textColor: 'text-amber-600' },
+  { key: 'O', label: '机会', color: 'bg-blue-500', textColor: 'text-blue-600' },
+  { key: 'T', label: '威胁', color: 'bg-red-500', textColor: 'text-red-600' },
+] as const;
+
+const SWOT_LABEL_MAP: Record<string, string> = { S: '优势', W: '劣势', O: '机会', T: '威胁' };
+
+// --- Helpers ---
+function getTodayStr(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatDate(dateStr: string): string {
+  const d = new Date(dateStr);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}.${m}.${day}`;
+}
+
+function getWeekDayLabel(dateStr: string): string {
+  const days = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  const d = new Date(dateStr);
+  return days[d.getDay()];
+}
+
+function formatDisplayDate(dateStr: string): string {
+  return `${formatDate(dateStr)} ${getWeekDayLabel(dateStr)}`;
+}
+
+function getWorkTypeBadgeVariant(type: string): 'default' | 'secondary' | 'outline' | 'destructive' {
+  switch (type) {
+    case '工作会议': return 'default';
+    case '产品设计': return 'secondary';
+    case '开发需求': return 'outline';
+    case '创新工作': return 'destructive';
+    default: return 'outline';
+  }
+}
+
+const IndexPage = () => {
+  // --- State ---
+  const [records, setRecords] = useState<WorkRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeSwot, setActiveSwot] = useState('S');
+  const [activeView, setActiveView] = useState<'daily' | 'weekly'>('daily');
+  const [weeklyReport, setWeeklyReport] = useState<WeeklyReport | null>(null);
+  const [showAddDialog, setShowAddDialog] = useState(false);
+
+  // Form state
+  const [formProjectName, setFormProjectName] = useState('');
+  const [formWorkType, setFormWorkType] = useState('');
+  const [formSwotCategory, setFormSwotCategory] = useState('S');
+  const [formWorkContent, setFormWorkContent] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const today = getTodayStr();
+
+  // --- Data Fetching ---
+  const fetchRecords = async () => {
+    try {
+      setLoading(true);
+      const res = await Network.request({
+        url: '/api/work-records',
+        method: 'GET',
+        data: { record_date: today },
+      });
+      console.log('[fetchRecords] res.data:', res.data);
+      const body = res.data as { code: number; data: WorkRecord[] };
+      if (body.code === 200) {
+        setRecords(body.data);
+      }
+    } catch (err) {
+      console.error('查询记录失败:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchWeeklyReport = async () => {
+    try {
+      const res = await Network.request({
+        url: '/api/work-records/weekly-report',
+        method: 'GET',
+        data: { date: today },
+      });
+      console.log('[fetchWeeklyReport] res.data:', res.data);
+      const body = res.data as { code: number; data: WeeklyReport };
+      if (body.code === 200) {
+        setWeeklyReport(body.data);
+      }
+    } catch (err) {
+      console.error('查询周报失败:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchRecords();
+  }, []);
+
+  useEffect(() => {
+    if (activeView === 'weekly') {
+      fetchWeeklyReport();
+    }
+  }, [activeView]);
+
+  // --- CRUD ---
+  const handleAddRecord = async () => {
+    if (!formProjectName.trim() || !formWorkType || !formWorkContent.trim()) {
+      Taro.showToast({ title: '请完善信息', icon: 'none' });
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      const res = await Network.request({
+        url: '/api/work-records',
+        method: 'POST',
+        data: {
+          project_name: formProjectName.trim(),
+          work_type: formWorkType,
+          swot_category: formSwotCategory,
+          work_content: formWorkContent.trim(),
+          record_date: today,
+        },
+      });
+      console.log('[handleAddRecord] res.data:', res.data);
+      const body = res.data as { code: number; msg: string };
+      if (body.code === 200) {
+        Taro.showToast({ title: '记录成功', icon: 'success' });
+        setShowAddDialog(false);
+        setFormProjectName('');
+        setFormWorkType('');
+        setFormSwotCategory('S');
+        setFormWorkContent('');
+        fetchRecords();
+        if (activeView === 'weekly') fetchWeeklyReport();
+      }
+    } catch (err) {
+      console.error('创建记录失败:', err);
+      Taro.showToast({ title: '创建失败', icon: 'none' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteRecord = async (id: string) => {
+    try {
+      const res = await Network.request({
+        url: `/api/work-records/${id}`,
+        method: 'DELETE',
+      });
+      console.log('[handleDeleteRecord] res.data:', res.data);
+      const body = res.data as { code: number };
+      if (body.code === 200) {
+        Taro.showToast({ title: '已删除', icon: 'success' });
+        fetchRecords();
+        if (activeView === 'weekly') fetchWeeklyReport();
+      }
+    } catch (err) {
+      console.error('删除失败:', err);
+    }
+  };
+
+  // --- Filtered Records ---
+  const filteredRecords = records.filter((r) => r.swot_category === activeSwot);
+
+  // --- Render Record Card ---
+  const renderRecordCard = (record: WorkRecord) => (
+    <Card key={record.id} className="mb-3">
+      <CardContent className="p-4">
+        <View className="flex items-start justify-between mb-2">
+          <Text className="block text-base font-semibold text-gray-800 flex-1 mr-2">
+            {record.project_name}
+          </Text>
+          <Badge
+            variant={getWorkTypeBadgeVariant(record.work_type)}
+            className="flex-shrink-0"
+          >
+            {record.work_type}
+          </Badge>
+        </View>
+        <Text className="block text-sm text-gray-600 mb-2 leading-relaxed">
+          {record.work_content}
         </Text>
-        <Text className="self-stretch text-center justify-start text-base-muted-foreground text-sm font-normal">
-          请稍候，界面即将呈现
+        <View className="flex items-center justify-between">
+          <View className="flex items-center gap-1">
+            <Calendar size={12} color="#999" />
+            <Text className="block text-xs text-gray-400">
+              {formatDisplayDate(record.record_date)}
+            </Text>
+          </View>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 text-xs text-red-400"
+            onClick={() => handleDeleteRecord(record.id)}
+          >
+            <Text className="text-xs">删除</Text>
+          </Button>
+        </View>
+      </CardContent>
+    </Card>
+  );
+
+  // --- Render Weekly Report ---
+  const renderWeeklyReport = () => {
+    if (!weeklyReport) {
+      return (
+        <View className="p-4">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-20 mb-3" />
+          ))}
+        </View>
+      );
+    }
+
+    return (
+      <View className="px-4 pt-2 pb-24">
+        <View className="bg-blue-50 rounded-xl p-4 mb-4">
+          <View className="flex items-center gap-2 mb-1">
+            <Sparkles size={18} color="#1a73e8" />
+            <Text className="block text-base font-bold text-blue-700">
+              周报概览
+            </Text>
+          </View>
+          <Text className="block text-sm text-blue-500">
+            {formatDate(weeklyReport.start_date)} ~ {formatDate(weeklyReport.end_date)}
+          </Text>
+          <Text className="block text-sm text-blue-600 mt-1">
+            本周共 <Text className="font-bold">{weeklyReport.total_count}</Text> 条工作记录
+          </Text>
+        </View>
+
+        {weeklyReport.items.map((item) => {
+          if (item.count === 0) return null;
+          const swotInfo = SWOT_CATEGORIES.find((s) => s.key === item.swot_category);
+          return (
+            <View key={item.swot_category} className="mb-4">
+              <View className="flex items-center gap-2 mb-2">
+                <View className={`w-3 h-3 rounded-full ${swotInfo?.color}`} />
+                <Text className="block text-base font-semibold text-gray-800">
+                  {swotInfo?.label}（{item.count}）
+                </Text>
+              </View>
+              {item.records.map(renderRecordCard)}
+            </View>
+          );
+        })}
+
+        {weeklyReport.total_count === 0 && (
+          <View className="flex flex-col items-center justify-center py-16">
+            <FileText size={48} color="#d1d5db" />
+            <Text className="block text-gray-400 mt-3 text-sm">
+              本周暂无记录
+            </Text>
+          </View>
+        )}
+      </View>
+    );
+  };
+
+  // --- Render Daily View ---
+  const renderDailyView = () => (
+    <View className="flex-1 flex flex-col">
+      {/* Date Header */}
+      <View className="px-4 pt-4 pb-2">
+        <Text className="block text-lg font-bold text-gray-800">
+          {formatDisplayDate(today)}
         </Text>
       </View>
+
+      {/* SWOT Category Tabs */}
+      <View className="px-4 mb-3">
+        <View style={{ display: 'flex', flexDirection: 'row', gap: '8px' }}>
+          {SWOT_CATEGORIES.map((swot) => (
+            <View
+              key={swot.key}
+              className={`flex-1 flex flex-col items-center py-2 rounded-xl cursor-pointer transition-all ${
+                activeSwot === swot.key
+                  ? 'bg-white shadow-sm border border-gray-100'
+                  : 'bg-gray-50'
+              }`}
+              onClick={() => setActiveSwot(swot.key)}
+            >
+              <View
+                className={`w-8 h-8 rounded-full ${swot.color} flex items-center justify-center mb-1`}
+              >
+                <Text className="block text-white text-xs font-bold">
+                  {swot.key}
+                </Text>
+              </View>
+              <Text
+                className={`block text-xs font-medium ${
+                  activeSwot === swot.key ? swot.textColor : 'text-gray-500'
+                }`}
+              >
+                {swot.label}
+              </Text>
+              <Text className="block text-xs text-gray-400 mt-1">
+                {records.filter((r) => r.swot_category === swot.key).length}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </View>
+
+      {/* Records List */}
+      <View className="flex-1 px-4 pb-24">
+        {loading ? (
+          <View>
+            {[1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-24 mb-3" />
+            ))}
+          </View>
+        ) : filteredRecords.length === 0 ? (
+          <View className="flex flex-col items-center justify-center py-16">
+            <FileText size={48} color="#d1d5db" />
+            <Text className="block text-gray-400 mt-3 text-sm">
+              暂无{SWOT_LABEL_MAP[activeSwot]}类记录
+            </Text>
+            <Text className="block text-gray-400 text-xs mt-1">
+              点击右下角 + 开始记录
+            </Text>
+          </View>
+        ) : (
+          filteredRecords.map(renderRecordCard)
+        )}
+      </View>
+
+      {/* Floating Add Button */}
+      <View
+        style={{
+          position: 'fixed',
+          bottom: 24,
+          right: 20,
+          zIndex: 50,
+        }}
+      >
+        <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
+          <DialogTrigger asChild>
+            <View className="w-14 h-14 rounded-full bg-blue-600 shadow-lg flex items-center justify-center active:scale-95 transition-transform">
+              <Plus size={28} color="#fff" />
+            </View>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogTitle>
+              <Text className="block text-lg font-bold text-gray-800 mb-1">
+                添加工作记录
+              </Text>
+              <Text className="block text-xs text-gray-400 mb-3">
+                {formatDisplayDate(today)}
+              </Text>
+            </DialogTitle>
+
+            {/* Project Name */}
+            <View className="mb-3">
+              <Text className="block text-sm font-medium text-gray-700 mb-1">
+                项目名称
+              </Text>
+              <View className="bg-gray-50 rounded-xl px-3 py-2">
+                <Input
+                  className="w-full bg-transparent text-sm"
+                  placeholder="输入项目名称"
+                  value={formProjectName}
+                  onInput={(e) => setFormProjectName(e.detail.value)}
+                />
+              </View>
+            </View>
+
+            {/* Work Type */}
+            <View className="mb-3">
+              <Text className="block text-sm font-medium text-gray-700 mb-1">
+                工作类型
+              </Text>
+              <View style={{ display: 'flex', flexDirection: 'row', gap: '6px', flexWrap: 'wrap' }}>
+                {WORK_TYPES.map((type) => (
+                  <View
+                    key={type}
+                    className={`px-3 py-1 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                      formWorkType === type
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-gray-100 text-gray-600'
+                    }`}
+                    onClick={() => setFormWorkType(type)}
+                  >
+                    {type}
+                  </View>
+                ))}
+              </View>
+            </View>
+
+            {/* SWOT Category */}
+            <View className="mb-3">
+              <Text className="block text-sm font-medium text-gray-700 mb-1">
+                SWOT 分类
+              </Text>
+              <View style={{ display: 'flex', flexDirection: 'row', gap: '6px' }}>
+                {SWOT_CATEGORIES.map((swot) => (
+                  <View
+                    key={swot.key}
+                    className={`flex-1 flex items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                      formSwotCategory === swot.key
+                        ? `${swot.color} text-white`
+                        : 'bg-gray-100 text-gray-600'
+                    }`}
+                    onClick={() => setFormSwotCategory(swot.key)}
+                  >
+                    <Text>{swot.key}</Text>
+                    <Text>{swot.label}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+
+            {/* Work Content */}
+            <View className="mb-4">
+              <Text className="block text-sm font-medium text-gray-700 mb-1">
+                工作内容
+              </Text>
+              <View className="bg-gray-50 rounded-xl p-3">
+                <Textarea
+                  className="w-full bg-transparent text-sm"
+                  style={{ width: '100%', minHeight: '80px', backgroundColor: 'transparent' }}
+                  placeholder="详细描述今天的工作内容..."
+                  value={formWorkContent}
+                  onInput={(e) => setFormWorkContent(e.detail.value)}
+                />
+              </View>
+            </View>
+
+            <Button
+              className="w-full"
+              onClick={handleAddRecord}
+              disabled={submitting}
+            >
+              <Text>{submitting ? '提交中...' : '保存记录'}</Text>
+            </Button>
+          </DialogContent>
+        </Dialog>
+      </View>
+    </View>
+  );
+
+  return (
+    <View className="flex flex-col h-full bg-gray-50">
+      {/* View Switcher */}
+      <View className="px-4 pt-3 pb-0">
+        <View
+          style={{
+            display: 'flex',
+            flexDirection: 'row',
+            gap: '0',
+            backgroundColor: '#f3f4f6',
+            borderRadius: '10px',
+            padding: '3px',
+          }}
+        >
+          {(['daily', 'weekly'] as const).map((view) => (
+            <View
+              key={view}
+              className={`flex-1 flex items-center justify-center py-2 rounded-lg text-sm font-medium cursor-pointer transition-all ${
+                activeView === view
+                  ? 'bg-white text-blue-600 shadow-sm'
+                  : 'text-gray-500'
+              }`}
+              onClick={() => setActiveView(view)}
+            >
+              {view === 'daily' ? '日报' : '周报'}
+            </View>
+          ))}
+        </View>
+      </View>
+
+      {/* Content */}
+      {activeView === 'daily' ? renderDailyView() : renderWeeklyReport()}
     </View>
   );
 };
