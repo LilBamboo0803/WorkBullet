@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
 import { View, Text } from '@tarojs/components';
 import Taro from '@tarojs/taro';
-import { Plus, Calendar, Sparkles, FileText } from 'lucide-react-taro';
-import { Network } from '@/network';
+import { Plus, Calendar, Sparkles, FileText, Trash2 } from 'lucide-react-taro';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -10,7 +9,6 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/ui/skeleton';
-import './index.css';
 
 // --- Types ---
 interface WorkRecord {
@@ -21,7 +19,6 @@ interface WorkRecord {
   work_content: string;
   record_date: string;
   created_at: string;
-  updated_at: string | null;
 }
 
 interface WeeklyReportItem {
@@ -38,6 +35,7 @@ interface WeeklyReport {
 }
 
 const WORK_TYPES = ['工作会议', '产品设计', '开发需求', '创新工作'] as const;
+
 const QUADRANTS = [
   { key: 'Q1', label: '重要且紧急', desc: '立即处理', color: 'bg-red-500', textColor: 'text-red-600', bgColor: 'bg-red-50' },
   { key: 'Q2', label: '重要不紧急', desc: '制定计划', color: 'bg-blue-500', textColor: 'text-blue-600', bgColor: 'bg-blue-50' },
@@ -51,6 +49,8 @@ const QUADRANT_LABEL_MAP: Record<string, string> = {
   Q3: '紧急不重要',
   Q4: '不紧急不重要',
 };
+
+const STORAGE_KEY = 'work_records';
 
 // --- Helpers ---
 function getTodayStr(): string {
@@ -89,6 +89,74 @@ function getWorkTypeBadgeVariant(type: string): 'default' | 'secondary' | 'outli
   }
 }
 
+function generateId(): string {
+  return Date.now().toString(36) + Math.random().toString(36).substring(2, 8);
+}
+
+function getWeekRange(dateStr: string): { start: string; end: string } {
+  const d = new Date(dateStr);
+  const day = d.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  const monday = new Date(d);
+  monday.setDate(d.getDate() + diff);
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+
+  const fmt = (dt: Date) => {
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const dayNum = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${dayNum}`;
+  };
+  return { start: fmt(monday), end: fmt(sunday) };
+}
+
+// --- Local Storage CRUD ---
+function getAllRecords(): WorkRecord[] {
+  try {
+    const data = Taro.getStorageSync(STORAGE_KEY);
+    return data ? JSON.parse(data) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveAllRecords(records: WorkRecord[]) {
+  Taro.setStorageSync(STORAGE_KEY, JSON.stringify(records));
+}
+
+function addRecord(record: WorkRecord): void {
+  const records = getAllRecords();
+  records.unshift(record);
+  saveAllRecords(records);
+}
+
+function deleteRecord(id: string): void {
+  const records = getAllRecords().filter((r) => r.id !== id);
+  saveAllRecords(records);
+}
+
+function getRecordsByDate(dateStr: string): WorkRecord[] {
+  return getAllRecords().filter((r) => r.record_date === dateStr);
+}
+
+function generateWeeklyReport(dateStr: string): WeeklyReport {
+  const { start, end } = getWeekRange(dateStr);
+  const allRecords = getAllRecords().filter((r) => r.record_date >= start && r.record_date <= end);
+
+  const items: WeeklyReportItem[] = ['Q1', 'Q2', 'Q3', 'Q4'].map((quadrant) => {
+    const records = allRecords.filter((r) => r.quadrant === quadrant);
+    return { quadrant, records, count: records.length };
+  });
+
+  return {
+    start_date: start,
+    end_date: end,
+    items,
+    total_count: allRecords.length,
+  };
+}
+
 const IndexPage = () => {
   // --- State ---
   const [records, setRecords] = useState<WorkRecord[]>([]);
@@ -103,114 +171,66 @@ const IndexPage = () => {
   const [formWorkType, setFormWorkType] = useState('');
   const [formQuadrant, setFormQuadrant] = useState('Q1');
   const [formWorkContent, setFormWorkContent] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   const today = getTodayStr();
 
-  // --- Data Fetching ---
-  const fetchRecords = async () => {
-    try {
-      setLoading(true);
-      const res = await Network.request({
-        url: '/api/work-records',
-        method: 'GET',
-        data: { record_date: today },
-      });
-      console.log('[fetchRecords] res.data:', res.data);
-      const body = res.data as { code: number; data: WorkRecord[] };
-      if (body.code === 200) {
-        setRecords(body.data);
-      }
-    } catch (err) {
-      console.error('查询记录失败:', err);
-    } finally {
-      setLoading(false);
-    }
+  // --- Data Loading ---
+  const loadTodayRecords = () => {
+    setLoading(true);
+    const data = getRecordsByDate(today);
+    setRecords(data);
+    setLoading(false);
   };
 
-  const fetchWeeklyReport = async () => {
-    try {
-      const res = await Network.request({
-        url: '/api/work-records/weekly-report',
-        method: 'GET',
-        data: { date: today },
-      });
-      console.log('[fetchWeeklyReport] res.data:', res.data);
-      const body = res.data as { code: number; data: WeeklyReport };
-      if (body.code === 200) {
-        setWeeklyReport(body.data);
-      }
-    } catch (err) {
-      console.error('查询周报失败:', err);
-    }
+  const loadWeeklyReport = () => {
+    const report = generateWeeklyReport(today);
+    setWeeklyReport(report);
   };
 
   useEffect(() => {
-    fetchRecords();
+    loadTodayRecords();
   }, []);
 
   useEffect(() => {
     if (activeView === 'weekly') {
-      fetchWeeklyReport();
+      loadWeeklyReport();
     }
   }, [activeView]);
 
   // --- CRUD ---
-  const handleAddRecord = async () => {
+  const handleAddRecord = () => {
     if (!formProjectName.trim() || !formWorkType || !formWorkContent.trim()) {
       Taro.showToast({ title: '请完善信息', icon: 'none' });
       return;
     }
 
-    try {
-      setSubmitting(true);
-      const res = await Network.request({
-        url: '/api/work-records',
-        method: 'POST',
-        data: {
-          project_name: formProjectName.trim(),
-          work_type: formWorkType,
-          quadrant: formQuadrant,
-          work_content: formWorkContent.trim(),
-          record_date: today,
-        },
-      });
-      console.log('[handleAddRecord] res.data:', res.data);
-      const body = res.data as { code: number; msg: string };
-      if (body.code === 200) {
-        Taro.showToast({ title: '记录成功', icon: 'success' });
-        setShowAddDialog(false);
-        setFormProjectName('');
-        setFormWorkType('');
-        setFormQuadrant('Q1');
-        setFormWorkContent('');
-        fetchRecords();
-        if (activeView === 'weekly') fetchWeeklyReport();
-      }
-    } catch (err) {
-      console.error('创建记录失败:', err);
-      Taro.showToast({ title: '创建失败', icon: 'none' });
-    } finally {
-      setSubmitting(false);
-    }
+    const record: WorkRecord = {
+      id: generateId(),
+      project_name: formProjectName.trim(),
+      work_type: formWorkType,
+      quadrant: formQuadrant,
+      work_content: formWorkContent.trim(),
+      record_date: today,
+      created_at: new Date().toISOString(),
+    };
+
+    addRecord(record);
+    Taro.showToast({ title: '已保存', icon: 'success' });
+    setShowAddDialog(false);
+    setFormProjectName('');
+    setFormWorkType('');
+    setFormQuadrant('Q1');
+    setFormWorkContent('');
+
+    loadTodayRecords();
+    if (activeView === 'weekly') loadWeeklyReport();
   };
 
-  const handleDeleteRecord = async (id: string) => {
-    try {
-      const res = await Network.request({
-        url: `/api/work-records/${id}`,
-        method: 'DELETE',
-      });
-      console.log('[handleDeleteRecord] res.data:', res.data);
-      const body = res.data as { code: number };
-      if (body.code === 200) {
-        Taro.showToast({ title: '已删除', icon: 'success' });
-        fetchRecords();
-        if (activeView === 'weekly') fetchWeeklyReport();
-      }
-    } catch (err) {
-      console.error('删除失败:', err);
-    }
+  const handleDeleteRecord = (id: string) => {
+    deleteRecord(id);
+    Taro.showToast({ title: '已删除', icon: 'success' });
+    loadTodayRecords();
+    if (activeView === 'weekly') loadWeeklyReport();
   };
 
   // --- Filtered Records ---
@@ -244,10 +264,10 @@ const IndexPage = () => {
           <Button
             variant="ghost"
             size="sm"
-            className="h-6 text-xs text-red-400"
+            className="h-6"
             onClick={() => handleDeleteRecord(record.id)}
           >
-            <Text className="text-xs">删除</Text>
+            <Trash2 size={14} color="#f87171" />
           </Button>
         </View>
       </CardContent>
@@ -463,7 +483,7 @@ const IndexPage = () => {
                     <View
                       className={`w-6 h-6 rounded-full ${q.color} flex items-center justify-center flex-shrink-0`}
                     >
-                      <Text className="block text-white text-[10px] font-bold">{q.key}</Text>
+                      <Text className="block text-white text-xs font-bold">{q.key}</Text>
                     </View>
                     <View className="flex-1">
                       <Text
@@ -504,9 +524,8 @@ const IndexPage = () => {
             <Button
               className="w-full"
               onClick={handleAddRecord}
-              disabled={submitting}
             >
-              <Text>{submitting ? '提交中...' : '保存记录'}</Text>
+              <Text>保存记录</Text>
             </Button>
           </DialogContent>
         </Dialog>
