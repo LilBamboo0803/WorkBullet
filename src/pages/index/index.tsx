@@ -17,7 +17,7 @@ interface WorkRecord {
   id: string;
   project_name: string;
   work_type: string;
-  swot_category: string;
+  quadrant: string;
   work_content: string;
   record_date: string;
   created_at: string;
@@ -25,7 +25,7 @@ interface WorkRecord {
 }
 
 interface WeeklyReportItem {
-  swot_category: string;
+  quadrant: string;
   records: WorkRecord[];
   count: number;
 }
@@ -38,14 +38,19 @@ interface WeeklyReport {
 }
 
 const WORK_TYPES = ['工作会议', '产品设计', '开发需求', '创新工作'] as const;
-const SWOT_CATEGORIES = [
-  { key: 'S', label: '优势', color: 'bg-emerald-500', textColor: 'text-emerald-600' },
-  { key: 'W', label: '劣势', color: 'bg-amber-500', textColor: 'text-amber-600' },
-  { key: 'O', label: '机会', color: 'bg-blue-500', textColor: 'text-blue-600' },
-  { key: 'T', label: '威胁', color: 'bg-red-500', textColor: 'text-red-600' },
+const QUADRANTS = [
+  { key: 'Q1', label: '重要且紧急', desc: '立即处理', color: 'bg-red-500', textColor: 'text-red-600', bgColor: 'bg-red-50' },
+  { key: 'Q2', label: '重要不紧急', desc: '制定计划', color: 'bg-blue-500', textColor: 'text-blue-600', bgColor: 'bg-blue-50' },
+  { key: 'Q3', label: '紧急不重要', desc: '委托他人', color: 'bg-amber-500', textColor: 'text-amber-600', bgColor: 'bg-amber-50' },
+  { key: 'Q4', label: '不紧急不重要', desc: '尽量不做', color: 'bg-gray-400', textColor: 'text-gray-500', bgColor: 'bg-gray-50' },
 ] as const;
 
-const SWOT_LABEL_MAP: Record<string, string> = { S: '优势', W: '劣势', O: '机会', T: '威胁' };
+const QUADRANT_LABEL_MAP: Record<string, string> = {
+  Q1: '重要且紧急',
+  Q2: '重要不紧急',
+  Q3: '紧急不重要',
+  Q4: '不紧急不重要',
+};
 
 // --- Helpers ---
 function getTodayStr(): string {
@@ -88,7 +93,7 @@ const IndexPage = () => {
   // --- State ---
   const [records, setRecords] = useState<WorkRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeSwot, setActiveSwot] = useState('S');
+  const [activeQuadrant, setActiveQuadrant] = useState('Q1');
   const [activeView, setActiveView] = useState<'daily' | 'weekly'>('daily');
   const [weeklyReport, setWeeklyReport] = useState<WeeklyReport | null>(null);
   const [showAddDialog, setShowAddDialog] = useState(false);
@@ -96,7 +101,7 @@ const IndexPage = () => {
   // Form state
   const [formProjectName, setFormProjectName] = useState('');
   const [formWorkType, setFormWorkType] = useState('');
-  const [formSwotCategory, setFormSwotCategory] = useState('S');
+  const [formQuadrant, setFormQuadrant] = useState('Q1');
   const [formWorkContent, setFormWorkContent] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -165,7 +170,7 @@ const IndexPage = () => {
         data: {
           project_name: formProjectName.trim(),
           work_type: formWorkType,
-          swot_category: formSwotCategory,
+          quadrant: formQuadrant,
           work_content: formWorkContent.trim(),
           record_date: today,
         },
@@ -177,7 +182,7 @@ const IndexPage = () => {
         setShowAddDialog(false);
         setFormProjectName('');
         setFormWorkType('');
-        setFormSwotCategory('S');
+        setFormQuadrant('Q1');
         setFormWorkContent('');
         fetchRecords();
         if (activeView === 'weekly') fetchWeeklyReport();
@@ -209,7 +214,7 @@ const IndexPage = () => {
   };
 
   // --- Filtered Records ---
-  const filteredRecords = records.filter((r) => r.swot_category === activeSwot);
+  const filteredRecords = records.filter((r) => r.quadrant === activeQuadrant);
 
   // --- Render Record Card ---
   const renderRecordCard = (record: WorkRecord) => (
@@ -280,13 +285,13 @@ const IndexPage = () => {
 
         {weeklyReport.items.map((item) => {
           if (item.count === 0) return null;
-          const swotInfo = SWOT_CATEGORIES.find((s) => s.key === item.swot_category);
+          const quadrantInfo = QUADRANTS.find((q) => q.key === item.quadrant);
           return (
-            <View key={item.swot_category} className="mb-4">
+            <View key={item.quadrant} className="mb-4">
               <View className="flex items-center gap-2 mb-2">
-                <View className={`w-3 h-3 rounded-full ${swotInfo?.color}`} />
+                <View className={`w-3 h-3 rounded-full ${quadrantInfo?.color}`} />
                 <Text className="block text-base font-semibold text-gray-800">
-                  {swotInfo?.label}（{item.count}）
+                  {quadrantInfo?.label}（{item.count}）
                 </Text>
               </View>
               {item.records.map(renderRecordCard)}
@@ -316,35 +321,38 @@ const IndexPage = () => {
         </Text>
       </View>
 
-      {/* SWOT Category Tabs */}
+      {/* Quadrant Tabs */}
       <View className="px-4 mb-3">
         <View style={{ display: 'flex', flexDirection: 'row', gap: '8px' }}>
-          {SWOT_CATEGORIES.map((swot) => (
+          {QUADRANTS.map((q) => (
             <View
-              key={swot.key}
+              key={q.key}
               className={`flex-1 flex flex-col items-center py-2 rounded-xl cursor-pointer transition-all ${
-                activeSwot === swot.key
+                activeQuadrant === q.key
                   ? 'bg-white shadow-sm border border-gray-100'
                   : 'bg-gray-50'
               }`}
-              onClick={() => setActiveSwot(swot.key)}
+              onClick={() => setActiveQuadrant(q.key)}
             >
               <View
-                className={`w-8 h-8 rounded-full ${swot.color} flex items-center justify-center mb-1`}
+                className={`w-8 h-8 rounded-full ${q.color} flex items-center justify-center mb-1`}
               >
                 <Text className="block text-white text-xs font-bold">
-                  {swot.key}
+                  {q.key}
                 </Text>
               </View>
               <Text
                 className={`block text-xs font-medium ${
-                  activeSwot === swot.key ? swot.textColor : 'text-gray-500'
+                  activeQuadrant === q.key ? q.textColor : 'text-gray-500'
                 }`}
               >
-                {swot.label}
+                {q.label}
               </Text>
-              <Text className="block text-xs text-gray-400 mt-1">
-                {records.filter((r) => r.swot_category === swot.key).length}
+              <Text className="block text-xs text-gray-400">
+                {q.desc}
+              </Text>
+              <Text className="block text-xs text-gray-400 mt-0">
+                {records.filter((r) => r.quadrant === q.key).length}
               </Text>
             </View>
           ))}
@@ -363,7 +371,7 @@ const IndexPage = () => {
           <View className="flex flex-col items-center justify-center py-16">
             <FileText size={48} color="#d1d5db" />
             <Text className="block text-gray-400 mt-3 text-sm">
-              暂无{SWOT_LABEL_MAP[activeSwot]}类记录
+              暂无{QUADRANT_LABEL_MAP[activeQuadrant]}类记录
             </Text>
             <Text className="block text-gray-400 text-xs mt-1">
               点击右下角 + 开始记录
@@ -436,24 +444,42 @@ const IndexPage = () => {
               </View>
             </View>
 
-            {/* SWOT Category */}
+            {/* Quadrant Selection */}
             <View className="mb-3">
               <Text className="block text-sm font-medium text-gray-700 mb-1">
-                SWOT 分类
+                四象限分类
               </Text>
-              <View style={{ display: 'flex', flexDirection: 'row', gap: '6px' }}>
-                {SWOT_CATEGORIES.map((swot) => (
+              <View style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {QUADRANTS.map((q) => (
                   <View
-                    key={swot.key}
-                    className={`flex-1 flex items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
-                      formSwotCategory === swot.key
-                        ? `${swot.color} text-white`
-                        : 'bg-gray-100 text-gray-600'
+                    key={q.key}
+                    className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer transition-colors ${
+                      formQuadrant === q.key
+                        ? `${q.bgColor} border border-gray-200`
+                        : 'bg-gray-50'
                     }`}
-                    onClick={() => setFormSwotCategory(swot.key)}
+                    onClick={() => setFormQuadrant(q.key)}
                   >
-                    <Text>{swot.key}</Text>
-                    <Text>{swot.label}</Text>
+                    <View
+                      className={`w-6 h-6 rounded-full ${q.color} flex items-center justify-center flex-shrink-0`}
+                    >
+                      <Text className="block text-white text-[10px] font-bold">{q.key}</Text>
+                    </View>
+                    <View className="flex-1">
+                      <Text
+                        className={`block text-sm ${
+                          formQuadrant === q.key ? q.textColor : 'text-gray-700'
+                        }`}
+                      >
+                        {q.label}
+                      </Text>
+                      <Text className="block text-xs text-gray-400">{q.desc}</Text>
+                    </View>
+                    {formQuadrant === q.key && (
+                      <View className="w-5 h-5 rounded-full bg-blue-600 flex items-center justify-center">
+                        <Text className="text-white text-xs">✓</Text>
+                      </View>
+                    )}
                   </View>
                 ))}
               </View>

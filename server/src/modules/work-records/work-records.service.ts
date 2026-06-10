@@ -5,7 +5,7 @@ export interface WorkRecord {
   id: string;
   project_name: string;
   work_type: string;
-  swot_category: string;
+  quadrant: string;
   work_content: string;
   record_date: string;
   created_at: string;
@@ -13,7 +13,7 @@ export interface WorkRecord {
 }
 
 export interface WeeklyReportItem {
-  swot_category: string;
+  quadrant: string;
   records: WorkRecord[];
   count: number;
 }
@@ -25,6 +25,15 @@ export interface WeeklyReport {
   total_count: number;
 }
 
+const QUADRANT_ORDER = ['Q1', 'Q2', 'Q3', 'Q4'];
+
+const QUADRANT_LABEL_MAP: Record<string, string> = {
+  Q1: '重要且紧急',
+  Q2: '重要不紧急',
+  Q3: '紧急不重要',
+  Q4: '不紧急不重要',
+};
+
 @Injectable()
 export class WorkRecordsService {
   private getClient() {
@@ -34,7 +43,7 @@ export class WorkRecordsService {
   async create(data: {
     project_name: string;
     work_type: string;
-    swot_category: string;
+    quadrant: string;
     work_content: string;
     record_date: string;
   }): Promise<WorkRecord> {
@@ -44,7 +53,7 @@ export class WorkRecordsService {
       .insert({
         project_name: data.project_name,
         work_type: data.work_type,
-        swot_category: data.swot_category,
+        quadrant: data.quadrant,
         work_content: data.work_content,
         record_date: data.record_date,
       })
@@ -57,7 +66,7 @@ export class WorkRecordsService {
 
   async findAll(params: {
     record_date?: string;
-    swot_category?: string;
+    quadrant?: string;
     work_type?: string;
     start_date?: string;
     end_date?: string;
@@ -70,8 +79,8 @@ export class WorkRecordsService {
     if (params.record_date) {
       query = query.eq('record_date', params.record_date);
     }
-    if (params.swot_category) {
-      query = query.eq('swot_category', params.swot_category);
+    if (params.quadrant) {
+      query = query.eq('quadrant', params.quadrant);
     }
     if (params.work_type) {
       query = query.eq('work_type', params.work_type);
@@ -109,7 +118,7 @@ export class WorkRecordsService {
     data: {
       project_name?: string;
       work_type?: string;
-      swot_category?: string;
+      quadrant?: string;
       work_content?: string;
       record_date?: string;
     },
@@ -157,11 +166,10 @@ export class WorkRecordsService {
       order_direction: 'asc',
     });
 
-    const swotOrder = ['S', 'W', 'O', 'T'];
-    const items: WeeklyReportItem[] = swotOrder.map((category) => {
-      const categoryRecords = records.filter((r) => r.swot_category === category);
+    const items: WeeklyReportItem[] = QUADRANT_ORDER.map((q) => {
+      const categoryRecords = records.filter((r) => r.quadrant === q);
       return {
-        swot_category: category,
+        quadrant: q,
         records: categoryRecords,
         count: categoryRecords.length,
       };

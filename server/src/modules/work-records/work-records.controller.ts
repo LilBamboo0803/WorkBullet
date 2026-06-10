@@ -23,7 +23,7 @@ export class WorkRecordsController {
     body: {
       project_name: string;
       work_type: string;
-      swot_category: string;
+      quadrant: string;
       work_content: string;
       record_date: string;
     },
@@ -35,14 +35,14 @@ export class WorkRecordsController {
   @Get()
   async findAll(
     @Query('record_date') record_date?: string,
-    @Query('swot_category') swot_category?: string,
+    @Query('quadrant') quadrant?: string,
     @Query('work_type') work_type?: string,
     @Query('start_date') start_date?: string,
     @Query('end_date') end_date?: string,
   ) {
     const records = await this.service.findAll({
       record_date,
-      swot_category,
+      quadrant,
       work_type,
       start_date,
       end_date,
@@ -70,7 +70,7 @@ export class WorkRecordsController {
     body: {
       project_name?: string;
       work_type?: string;
-      swot_category?: string;
+      quadrant?: string;
       work_content?: string;
       record_date?: string;
     },
